@@ -1,0 +1,136 @@
+---
+alwaysApply: true
+description: Authentication and data access security rules using Clerk
+---
+
+# Authentication & Authorization Security Rules
+
+This project uses **Clerk** for authentication and implements strict user data isolation. Every user must only be able to access their own data.
+
+## Authentication Provider
+
+- **Authentication**: Handled exclusively by Clerk
+- **User identification**: Use Clerk's `userId` from `auth()` or `currentUser()`
+- **Session management**: Managed by Clerk middleware and components
+- **Route protection**: Use Clerk's route protection mechanisms
+
+## Critical Security Requirements
+
+### ✅ ALWAYS Follow These Patterns:
+
+```typescript
+import { auth } from "@clerk/nextjs";
+import { db } from "@/db";
+import { decksTable, cardsTable } from "@/db/schema";
+import { eq, and } from "drizzle-orm";
+
+// 1. Get authenticated user ID first
+const { userId } = auth();
+if (!userId) {
+  return new Response("Unauthorized", { status: 401 });
+}
+
+// 2. ALWAYS filter by userId in database queries
+const userDecks = await db.select()
+  .from(decksTable)
+  .where(eq(decksTable.userId, userId));
+
+// 3. For nested resources, verify ownership chain
+const userCard = await db.select()
+  .from(cardsTable)
+  .innerJoin(decksTable, eq(cardsTable.deckId, decksTable.id))
+  .where(and(
+    eq(cardsTable.id, cardId),
+    eq(decksTable.userId, userId)
+  ));
+```
+
+### ❌ NEVER Do These (Security Violations):
+
+```typescript
+// DON'T: Query without user filtering
+const allDecks = await db.select().from(decksTable);
+
+// DON'T: Trust client-provided userId
+const decks = await db.select().from(decksTable)
+  .where(eq(decksTable.userId, request.body.userId));
+
+// DON'T: Skip authentication checks
+const deck = await db.select().from(decksTable)
+  .where(eq(decksTable.id, deckId));
+
+// DON'T: Allow access based on URL parameters alone
+```
+
+## Implementation Patterns
+
+### API Route Protection
+```typescript
+export async function GET() {
+  const { userId } = auth();
+  if (!userId) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  
+  // Continue with user-scoped queries...
+}
+```
+
+### Server Component Protection
+```typescript
+import { auth } from "@clerk/nextjs";
+import { redirect } from "next/navigation";
+
+export default async function DashboardPage() {
+  const { userId } = auth();
+  if (!userId) {
+    redirect("/sign-in");
+  }
+  
+  // Continue with user-scoped data fetching...
+}
+```
+
+### Ownership Verification
+```typescript
+// Before updating/deleting, verify user owns the resource
+const deck = await db.select()
+  .from(decksTable)
+  .where(and(
+    eq(decksTable.id, deckId),
+    eq(decksTable.userId, userId)
+  ));
+
+if (deck.length === 0) {
+  return NextResponse.json({ error: "Not found" }, { status: 404 });
+}
+```
+
+## Database Schema Security
+
+- **User ID Storage**: Always store Clerk's `userId` as `varchar(255)`
+- **Foreign Key Relations**: Ensure data cascade properly on user deletion
+- **Indexing**: Index `userId` fields for query performance
+
+## Route Structure
+
+- **Public routes**: Landing page, sign-in, sign-up
+- **Protected routes**: All dashboard and app functionality
+- **User-scoped data**: All CRUD operations must verify user ownership
+
+## Error Handling
+
+- **Unauthorized**: Return 401 for missing authentication
+- **Forbidden**: Return 403 for authenticated but unauthorized access
+- **Not Found**: Return 404 instead of 403 to avoid data leakage
+- **Never expose**: User existence, other users' data, or internal errors
+
+## Testing Security
+
+When testing, always verify:
+1. Unauthenticated users cannot access protected data
+2. Authenticated users cannot access other users' data
+3. API endpoints properly validate user ownership
+4. Database queries include proper user filtering
+
+This rule is **CRITICAL** for application security and must be followed in every data access operation.

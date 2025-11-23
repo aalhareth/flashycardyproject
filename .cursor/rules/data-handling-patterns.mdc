@@ -1,0 +1,258 @@
+---
+alwaysApply: true
+---
+# Data Handling & Server Action Rules
+
+This project enforces strict separation between data retrieval (server components) and data mutations (server actions), with comprehensive Zod validation.
+
+## Data Retrieval Patterns
+
+### ✅ ALWAYS Use Server Components for Data Fetching
+
+```typescript
+// app/dashboard/page.tsx - Server Component
+import { auth } from "@clerk/nextjs";
+import { db } from "@/db";
+import { decksTable } from "@/db/schema";
+import { eq } from "drizzle-orm";
+
+export default async function DashboardPage() {
+  const { userId } = auth();
+  if (!userId) redirect("/sign-in");
+  
+  // Data fetching in server component
+  const userDecks = await db.select()
+    .from(decksTable)
+    .where(eq(decksTable.userId, userId));
+    
+  return <DecksList decks={userDecks} />;
+}
+```
+
+### ❌ NEVER Fetch Data in Client Components
+
+```typescript
+// DON'T: Data fetching in client component
+"use client";
+export function BadComponent() {
+  const [data, setData] = useState([]);
+  
+  useEffect(() => {
+    fetch('/api/decks').then(res => setData(res.json())); // ❌ Wrong!
+  }, []);
+}
+```
+
+## Data Mutations (CUD Operations)
+
+### ✅ ALWAYS Use Server Actions for Mutations
+
+```typescript
+// app/actions/deck-actions.ts
+"use server";
+
+import { auth } from "@clerk/nextjs";
+import { db } from "@/db";
+import { decksTable } from "@/db/schema";
+import { eq, and } from "drizzle-orm";
+import { z } from "zod";
+import { revalidatePath } from "next/cache";
+
+// Zod schema for validation
+const createDeckSchema = z.object({
+  title: z.string().min(1, "Title is required").max(255),
+  description: z.string().optional(),
+});
+
+type CreateDeckData = z.infer<typeof createDeckSchema>;
+
+export async function createDeck(data: CreateDeckData) {
+  const { userId } = auth();
+  if (!userId) throw new Error("Unauthorized");
+  
+  // Validate with Zod
+  const validatedData = createDeckSchema.parse(data);
+  
+  const [newDeck] = await db.insert(decksTable).values({
+    userId,
+    title: validatedData.title,
+    description: validatedData.description,
+  }).returning();
+  
+  revalidatePath("/dashboard");
+  return { success: true, deck: newDeck };
+}
+
+export async function deleteDeck(deckId: string) {
+  const { userId } = auth();
+  if (!userId) throw new Error("Unauthorized");
+  
+  // Verify ownership before deletion
+  const deck = await db.select()
+    .from(decksTable)
+    .where(and(eq(decksTable.id, deckId), eq(decksTable.userId, userId)));
+    
+  if (deck.length === 0) throw new Error("Deck not found");
+  
+  await db.delete(decksTable).where(eq(decksTable.id, deckId));
+  
+  revalidatePath("/dashboard");
+  return { success: true };
+}
+```
+
+### ✅ Client Component Usage with Server Actions
+
+```typescript
+// components/create-deck-form.tsx
+"use client";
+
+import { createDeck } from "@/app/actions/deck-actions";
+import { z } from "zod";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+
+const formSchema = z.object({
+  title: z.string().min(1, "Title is required").max(255),
+  description: z.string().optional(),
+});
+
+type FormData = z.infer<typeof formSchema>;
+
+export function CreateDeckForm() {
+  const form = useForm<FormData>({
+    resolver: zodResolver(formSchema),
+  });
+  
+  async function onSubmit(data: FormData) {
+    try {
+      await createDeck(data); // Server action call
+      form.reset();
+    } catch (error) {
+      console.error("Failed to create deck:", error);
+    }
+  }
+  
+  return (
+    <form onSubmit={form.handleSubmit(onSubmit)}>
+      {/* Form fields */}
+    </form>
+  );
+}
+```
+
+## Zod Validation Rules
+
+### ✅ ALWAYS Validate Server Action Inputs
+
+```typescript
+// Required pattern for all server actions
+const inputSchema = z.object({
+  // Define your schema here
+});
+
+export async function myServerAction(data: z.infer<typeof inputSchema>) {
+  // Always validate first
+  const validatedData = inputSchema.parse(data);
+  
+  // Continue with validated data
+}
+```
+
+### ✅ Use TypeScript Types from Zod
+
+```typescript
+// Define schema
+const cardSchema = z.object({
+  front: z.string().min(1, "Front side is required"),
+  back: z.string().min(1, "Back side is required"),
+  deckId: z.string().uuid("Invalid deck ID"),
+});
+
+// Infer TypeScript type
+type CardData = z.infer<typeof cardSchema>;
+
+// Use in server action
+export async function createCard(data: CardData) {
+  const validatedData = cardSchema.parse(data);
+  // ... implementation
+}
+```
+
+### ❌ NEVER Use FormData Types
+
+```typescript
+// DON'T: Use FormData as parameter type
+export async function badAction(formData: FormData) { // ❌ Wrong!
+  const title = formData.get("title") as string;
+}
+
+// DO: Use typed objects with Zod validation
+export async function goodAction(data: CardData) { // ✅ Correct!
+  const validatedData = cardSchema.parse(data);
+}
+```
+
+## Required Imports for Data Operations
+
+```typescript
+// Server Actions
+"use server";
+import { auth } from "@clerk/nextjs";
+import { db } from "@/db";
+import { decksTable, cardsTable } from "@/db/schema";
+import { eq, and } from "drizzle-orm";
+import { z } from "zod";
+import { revalidatePath } from "next/cache";
+
+// Server Components  
+import { auth } from "@clerk/nextjs";
+import { redirect } from "next/navigation";
+import { db } from "@/db";
+import { decksTable, cardsTable } from "@/db/schema";
+import { eq, and } from "drizzle-orm";
+
+// Client Components with Forms
+"use client";
+import { z } from "zod";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+```
+
+## Error Handling
+
+### Server Actions Error Pattern
+
+```typescript
+export async function serverAction(data: InputType) {
+  try {
+    const { userId } = auth();
+    if (!userId) throw new Error("Unauthorized");
+    
+    const validatedData = schema.parse(data);
+    // ... database operations
+    
+    revalidatePath("/relevant-path");
+    return { success: true, data: result };
+  } catch (error) {
+    console.error("Action failed:", error);
+    
+    if (error instanceof z.ZodError) {
+      return { success: false, error: "Invalid input data" };
+    }
+    
+    return { success: false, error: "Operation failed" };
+  }
+}
+```
+
+## Architecture Summary
+
+1. **Server Components**: Handle all data fetching (SELECT queries)
+2. **Server Actions**: Handle all mutations (INSERT, UPDATE, DELETE)
+3. **Zod Schemas**: Validate all data inputs and outputs
+4. **TypeScript Types**: Derive from Zod schemas using `z.infer<>`
+5. **Client Components**: Handle UI interactions, form management, call server actions
+6. **Revalidation**: Use `revalidatePath()` after mutations to refresh server component data
+
+This architecture ensures type safety, data validation, proper separation of concerns, and optimal performance.

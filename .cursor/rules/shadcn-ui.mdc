@@ -1,0 +1,48 @@
+---
+alwaysApply: true
+---
+# shadcn/ui Component Library Rules
+
+This project uses **shadcn/ui** for all UI elements. When implementing any user interface components, always use shadcn/ui components as the foundation.
+
+## Installation Guidelines
+
+If a particular component is not installed, use the following command format:
+
+```bash
+npx shadcn@latest add [component-name]
+```
+
+**Example installations:**
+```bash
+npx shadcn@latest add alert
+npx shadcn@latest add button  
+npx shadcn@latest add card
+npx shadcn@latest add input
+npx shadcn@latest add dialog
+npx shadcn@latest add form
+```
+
+## Project Configuration
+
+- **Style**: New York (modern, clean design)
+- **Framework**: Next.js with TypeScript
+- **Styling**: Tailwind CSS v4 with CSS variables
+- **Icons**: Lucide React
+- **Theme**: Supports light/dark mode
+- **Import paths**: Use `@/components/ui/[component]` for shadcn components
+
+## Usage Rules
+
+1. **Always check** if a component exists before creating custom UI elements
+2. **Install missing components** using the npx command above
+3. **Extend shadcn components** rather than creating from scratch when possible
+4. **Use the `cn()` utility** from `@/lib/utils` for conditional styling
+5. **Follow shadcn/ui patterns** for component composition and variants
+
+## Component Locations
+
+- shadcn/ui components: `src/components/ui/`
+- Custom components: `src/components/`
+- Utility functions: `src/lib/utils.ts`
+- Configuration: `components.json`

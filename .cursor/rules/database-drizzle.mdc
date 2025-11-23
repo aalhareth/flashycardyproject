@@ -1,0 +1,74 @@
+---
+alwaysApply: true
+---
+# Database Interaction Rules
+
+All database interactions in this project **MUST** use Drizzle ORM with the defined schema and queries.
+
+## Required Imports
+
+```typescript
+import { db } from "@/db";
+import { decksTable, cardsTable } from "@/db/schema";
+import { eq, and, desc, asc } from "drizzle-orm";
+```
+
+## Database Schema
+
+The project uses the following Drizzle schema defined in [schema.ts](mdc:src/db/schema.ts):
+
+### Decks Table
+- `id`: Auto-generated primary key
+- `userId`: Clerk user ID (varchar 255)
+- `title`: Deck title (varchar 255)
+- `description`: Optional deck description (text)
+- `createdAt`: Auto-generated timestamp
+- `updatedAt`: Auto-generated timestamp
+
+### Cards Table  
+- `id`: Auto-generated primary key
+- `deckId`: Foreign key to decks table (cascade delete)
+- `front`: Question/prompt side (text)
+- `back`: Answer side (text)
+- `createdAt`: Auto-generated timestamp
+- `updatedAt`: Auto-generated timestamp
+
+## Required Patterns
+
+### ✅ ALWAYS Use These Patterns:
+
+```typescript
+// Select queries
+const decks = await db.select().from(decksTable).where(eq(decksTable.userId, userId));
+const cards = await db.select().from(cardsTable).where(eq(cardsTable.deckId, deckId));
+
+// Insert queries
+const [newDeck] = await db.insert(decksTable).values({
+  userId,
+  title,
+  description
+}).returning();
+
+// Update queries
+await db.update(decksTable)
+  .set({ title: newTitle, updatedAt: new Date() })
+  .where(eq(decksTable.id, deckId));
+
+// Delete queries
+await db.delete(cardsTable).where(eq(cardsTable.deckId, deckId));
+```
+
+### ❌ NEVER Use These:
+
+- Raw SQL queries
+- Direct database client access
+- Non-Drizzle ORMs (Prisma, TypeORM, etc.)
+- String-based queries without type safety
+
+## Type Safety
+
+Always use Drizzle's type inference and the schema types. Never use `any` or bypass type checking for database operations.
+
+## Relations
+
+When querying related data, use Drizzle's relational queries or proper JOIN operations to maintain referential integrity and performance.
